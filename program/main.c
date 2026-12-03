@@ -1,6 +1,12 @@
+#define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#include <signal.h>
+#include <time.h>
+#include <fcntl.h>
+#include <sys/wait.h>
 #include "game.h"
 #include "bot.h"
 #include "net.h"
@@ -73,6 +79,36 @@ static void ask_str(const char *prompt, const char *def, char *out, size_t size)
     if (!fgets(line, sizeof line, stdin) || sscanf(line, "%63s", out) != 1) snprintf(out, size, "%s", def);
 }
 
+
+/* Host a game AND play as Player A from this same machine.
+ * The server runs in a child process (its log output is silenced); this process
+ * then joins it as a normal client. The other machine only has to "Join". */
+static int host_and_play(int port)
+{
+    pid_t pid;
+    int rc;
+
+    printf("\nYour IP address(es) - tell the other player to join one of these:\n");
+    fflush(stdout);
+    if (system("ip -4 addr show scope global 2>/dev/null | grep inet") != 0)
+        printf("  (run 'ip a' in another console to find it)\n");
+    printf("Waiting for the other player to join on port %d ...\n", port);
+    fflush(stdout);
+
+    pid = fork();
+    if (pid < 0) { perror("fork"); return 1; }
+    if (pid == 0) {                              /* child: the server */
+        int dn = open("/dev/null", O_WRONLY);
+        if (dn >= 0) { dup2(dn, STDOUT_FILENO); dup2(dn, STDERR_FILENO); close(dn); }
+        _exit(run_server(port));
+    }
+    { struct timespec ts = {0, 300000000L}; nanosleep(&ts, NULL); }   /* let the server start listening */
+    rc = run_client("127.0.0.1", port);          /* we are Player A */
+    kill(pid, SIGTERM);
+    waitpid(pid, NULL, 0);
+    return rc;
+}
+
 static int menu(void)
 {
     for (;;) {
@@ -84,7 +120,7 @@ static int menu(void)
         printf("=================================\n");
         printf(" 1) Two players (same machine)\n");
         printf(" 2) Play against the hard bot\n");
-        printf(" 3) Host a network game (server)\n");
+        printf(" 3) Host a network game (you play too)\n");
         printf(" 4) Join a network game (client)\n");
         printf(" 0) Quit\n");
         choice = ask_int("Choose", 2);
@@ -92,7 +128,7 @@ static int menu(void)
         switch (choice) {
         case 1: play_local(0); break;
         case 2: play_local(1); break;
-        case 3: run_server(ask_int("Port", DEFAULT_PORT)); break;
+        case 3: host_and_play(ask_int("Port", DEFAULT_PORT)); break;
         case 4:
             ask_str("Server address", "127.0.0.1", host, sizeof host);
             run_client(host, ask_int("Port", DEFAULT_PORT));
