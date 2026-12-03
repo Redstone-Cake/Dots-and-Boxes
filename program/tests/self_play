@@ -1,0 +1,72 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+#include "game.h"
+#include "bot.h"
+
+static int all_lines(const Game *g, int out[][4])
+{
+    int r, c, n = 0;
+    for (r = 0; r <= ROWS; ++r) for (c = 0; c < COLS; ++c)
+        if (!g->horizontal[r][c]) { out[n][0]=r; out[n][1]=c; out[n][2]=r; out[n][3]=c+1; ++n; }
+    for (r = 0; r < ROWS; ++r) for (c = 0; c <= COLS; ++c)
+        if (!g->vertical[r][c]) { out[n][0]=r; out[n][1]=c; out[n][2]=r+1; out[n][3]=c; ++n; }
+    return n;
+}
+
+static void opponent_move(const Game *g, int greedy, int *m)
+{
+    int lines[64][4], n = all_lines(g, lines), i;
+    if (greedy) {
+        for (i = 0; i < n; ++i) {
+            Game copy = *g;
+            if (make_move(&copy, lines[i][0], lines[i][1], lines[i][2], lines[i][3], 'B') > 0) {
+                for (int k = 0; k < 4; ++k) m[k] = lines[i][k];
+                return;
+            }
+        }
+    }
+    i = rand() % n;
+    for (int k = 0; k < 4; ++k) m[k] = lines[i][k];
+}
+
+static void play(int greedy, int games)
+{
+    int wins = 0, draws = 0, losses = 0, g_i;
+    unsigned long max_nodes = 0;
+    int bot_boxes = 0, opp_boxes = 0;
+    clock_t t0 = clock();
+
+    for (g_i = 0; g_i < games; ++g_i) {
+        Game g; char bot_p = (g_i % 2) ? 'B' : 'A', cur = 'A';
+        initialize_game(&g);
+        while (!game_is_over(&g)) {
+            int m[4], res;
+            if (cur == bot_p) {
+                BotInfo info;
+                if (bot_choose_move(&g, &m[0], &m[1], &m[2], &m[3], &info)) break;
+                if (info.nodes > max_nodes) max_nodes = info.nodes;
+            } else opponent_move(&g, greedy, m);
+            res = make_move(&g, m[0], m[1], m[2], m[3], cur);
+            if (res < 0) { printf("INVALID MOVE by %c\n", cur); exit(1); }
+            if (res == 0) cur = (cur == 'A') ? 'B' : 'A';
+        }
+        {
+            int b = bot_p == 'A' ? g.score_a : g.score_b, o = bot_p == 'A' ? g.score_b : g.score_a;
+            bot_boxes += b; opp_boxes += o;
+            if (b > o) ++wins; else if (b == o) ++draws; else ++losses;
+        }
+    }
+    printf("hard bot vs %-6s: %d games -> W %d  D %d  L %d | avg boxes %.1f-%.1f | max nodes/move %lu | %.1fs\n",
+           greedy ? "greedy" : "random", games, wins, draws, losses,
+           (double)bot_boxes / games, (double)opp_boxes / games, max_nodes,
+           (double)(clock() - t0) / CLOCKS_PER_SEC);
+}
+
+int main(void)
+{
+    srand(12345);
+    play(0, 100);
+    play(1, 100);
+    return 0;
+}
