@@ -59,36 +59,29 @@ static int box_is_complete(const Game *game, int r, int c)
            game->vertical[r][c + 1];
 }
 
-
-
-static int award_completed_boxes(Game *game, char player)
+static int claim_box(Game *game, int r, int c, char player)
 {
-    int r, c, awarded = 0;
-
-    for (r = 0; r < ROWS; ++r) {
-        for (c = 0; c < COLS; ++c) {
-            if (game->boxes[r][c] == ' ' && box_is_complete(game, r, c)) {
-                game->boxes[r][c] = player;
-                ++awarded;
-                if (player == 'A')
-                    ++game->score_a;
-                else
-                    ++game->score_b;
-            }
-        }
-    }
-    return awarded;
+    if (r < 0 || r >= ROWS || c < 0 || c >= COLS)
+        return 0;
+    if (game->boxes[r][c] != ' ' || !box_is_complete(game, r, c))
+        return 0;
+    game->boxes[r][c] = player;
+    if (player == 'A')
+        ++game->score_a;
+    else
+        ++game->score_b;
+    return 1;
 }
 
 int make_move(Game *game, int r1, int c1, int r2, int c2, char player)
 {
-    int completed;
+    int completed = 0;
 
     if (r1 < 0 || r1 > ROWS || r2 < 0 || r2 > ROWS ||
         c1 < 0 || c1 > COLS || c2 < 0 || c2 > COLS)
         return -1;
 
-        if (!((r1 == r2 && (c1 - c2 == 1 || c2 - c1 == 1)) ||
+    if (!((r1 == r2 && (c1 - c2 == 1 || c2 - c1 == 1)) ||
           (c1 == c2 && (r1 - r2 == 1 || r2 - r1 == 1))))
         return -1;
 
@@ -98,16 +91,19 @@ int make_move(Game *game, int r1, int c1, int r2, int c2, char player)
         if (game->horizontal[row][col])
             return -1;
         game->horizontal[row][col] = 1;
+        completed += claim_box(game, row - 1, col, player);
+        completed += claim_box(game, row, col, player);
     } else {
         int row = (r1 < r2) ? r1 : r2;
         int col = c1;
         if (game->vertical[row][col])
             return -1;
         game->vertical[row][col] = 1;
+        completed += claim_box(game, row, col - 1, player);
+        completed += claim_box(game, row, col, player);
     }
 
     ++game->moves;
-    completed = award_completed_boxes(game, player);
     return completed;
 }
 
