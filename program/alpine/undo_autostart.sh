@@ -1,0 +1,1 @@
+cp /etc/inittab.orig /etc/inittab && echo "inittab restored. Reboot."
